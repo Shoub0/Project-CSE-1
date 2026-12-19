@@ -1,0 +1,137 @@
+# Project-CSE-1
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Voice Assignment Notes</title>
+<style>
+  body { font-family: sans-serif; background: #f4f4f4; margin: 0; padding: 16px; }
+  h1 { font-size: 22px; }
+  #mic { font-size: 18px; padding: 14px 22px; border: none; border-radius: 30px; background: #333; color: #fff; }
+  #heard { margin: 12px 0; color: #555; min-height: 20px; }
+  .card { background: #fff; border-left: 10px solid #999; border-radius: 8px; padding: 12px; margin: 12px 0; }
+  .card.easy { border-color: #2e9e4f; }
+  .card.moderate { border-color: #e6b800; }
+  .card.hard { border-color: #d62828; }
+  .card.done { opacity: 0.5; }
+  .top { display: flex; align-items: center; gap: 10px; }
+  .title { font-weight: bold; font-size: 18px; flex: 1; }
+  .dates { color: #444; margin-top: 6px; }
+  .notes { display: none; margin-top: 8px; padding-top: 8px; border-top: 1px solid #ddd; color: #333; }
+  .card.open .notes { display: block; }
+  .arrow { background: none; border: none; font-size: 18px; }
+  input[type=checkbox] { width: 22px; height: 22px; }
+</style>
+</head>
+<body>
+<h1>Voice Assignment Notes</h1>
+<button id="mic">🎤 Tap and speak</button>
+<div id="heard"></div>
+<div id="cards"></div>
+
+<script>
+// ---------- 1. The parse function ----------
+// Takes a sentence, returns a little package of data.
+// Later, you can replace the inside of this with an AI call.
+function parse(text) {
+  let t = text.toLowerCase();
+
+  // difficulty
+  let difficulty = "moderate";
+  if (t.includes("hard")) difficulty = "hard";
+  else if (t.includes("easy")) difficulty = "easy";
+  else if (t.includes("moderate")) difficulty = "moderate";
+
+  // notes: everything after the word "note"
+  let notes = "";
+  let noteIndex = t.indexOf("note");
+  if (noteIndex !== -1) {
+    notes = text.slice(noteIndex + 4).trim();
+    t = t.slice(0, noteIndex);
+  }
+
+  // start and end
+  let startIndex = t.indexOf("start");
+  let endIndex = t.indexOf("end");
+  let subject = t, start = "", end = "";
+
+  if (startIndex !== -1 && endIndex !== -1) {
+    if (startIndex < endIndex) {
+      subject = t.slice(0, startIndex);
+      start = t.slice(startIndex + 5, endIndex);
+      end = t.slice(endIndex + 3);
+    } else {
+      subject = t.slice(0, endIndex);
+      end = t.slice(endIndex + 3, startIndex);
+      start = t.slice(startIndex + 5);
+    }
+  } else if (startIndex !== -1) {
+    subject = t.slice(0, startIndex);
+    start = t.slice(startIndex + 5);
+  } else if (endIndex !== -1) {
+    subject = t.slice(0, endIndex);
+    end = t.slice(endIndex + 3);
+  }
+
+  // clean the pieces
+  const clean = s => s.replace(/\b(easy|moderate|hard)\b/g, "").trim();
+  return {
+    subject: clean(subject) || "Assignment",
+    start: clean(start),
+    end: clean(end),
+    difficulty: difficulty,
+    notes: notes,
+    done: false
+  };
+}
+
+// ---------- 2. Saving (stays on your phone) ----------
+let items = JSON.parse(localStorage.getItem("assignments") || "[]");
+function save() { localStorage.setItem("assignments", JSON.stringify(items)); }
+
+// ---------- 3. Drawing the cards ----------
+function render() {
+  const box = document.getElementById("cards");
+  box.innerHTML = "";
+  items.forEach((a, i) => {
+    const card = document.createElement("div");
+    card.className = "card " + a.difficulty + (a.done ? " done" : "");
+    card.innerHTML = `
+      <div class="top">
+        <input type="checkbox" ${a.done ? "checked" : ""}>
+        <div class="title">${a.subject}</div>
+        <button class="arrow">▼</button>
+      </div>
+      <div class="dates">Start: ${a.start || "-"} &nbsp; End: ${a.end || "-"}</div>
+      <div class="notes">${a.notes || "No notes"}</div>`;
+    card.querySelector("input").onchange = () => { a.done = !a.done; save(); render(); };
+    card.querySelector(".arrow").onclick = () => card.classList.toggle("open");
+    box.appendChild(card);
+  });
+}
+
+// ---------- 4. Voice input ----------
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+const heard = document.getElementById("heard");
+if (!SR) {
+  heard.textContent = "Speech recognition is not supported here. Use Chrome on Android.";
+} else {
+  const rec = new SR();
+  rec.lang = "en-IN";
+  rec.onresult = e => {
+    const text = e.results[0][0].transcript;
+    heard.textContent = "Heard: " + text;
+    items.push(parse(text));
+    save();
+    render();
+    if (navigator.vibrate) navigator.vibrate(200);
+  };
+  rec.onerror = e => { heard.textContent = "Error: " + e.error; };
+  document.getElementById("mic").onclick = () => rec.start();
+}
+
+render();
+</script>
+</body>
+</html>
