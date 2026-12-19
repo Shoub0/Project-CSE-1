@@ -1,4 +1,3 @@
-# Project-CSE-1
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -8,127 +7,195 @@
 <style>
   body { font-family: sans-serif; background: #f4f4f4; margin: 0; padding: 16px; }
   h1 { font-size: 22px; }
-  #mic { font-size: 18px; padding: 14px 22px; border: none; border-radius: 30px; background: #333; color: #fff; }
-  #heard { margin: 12px 0; color: #555; min-height: 20px; }
-  .card { background: #fff; border-left: 10px solid #999; border-radius: 8px; padding: 12px; margin: 12px 0; }
-  .card.easy { border-color: #2e9e4f; }
-  .card.moderate { border-color: #e6b800; }
-  .card.hard { border-color: #d62828; }
-  .card.done { opacity: 0.5; }
+  .buttons { display: flex; gap: 10px; }
+  button.main { font-size: 18px; padding: 14px 22px; border: none; border-radius: 30px; color: #fff; }
+  #startBtn { background: #2e9e4f; }
+  #stopBtn { background: #d62828; }
+  #status { margin: 10px 0 4px; font-weight: bold; color: #333; }
+  #heard { margin-bottom: 12px; color: #555; min-height: 20px; }
+  .card { border-radius: 12px; padding: 14px; margin: 12px 0; color: #fff; }
+  .card.easy { background: #2e9e4f; }
+  .card.moderate { background: #e6b800; color: #222; }
+  .card.hard { background: #d62828; }
+  .card.done { opacity: 0.45; }
   .top { display: flex; align-items: center; gap: 10px; }
-  .title { font-weight: bold; font-size: 18px; flex: 1; }
-  .dates { color: #444; margin-top: 6px; }
-  .notes { display: none; margin-top: 8px; padding-top: 8px; border-top: 1px solid #ddd; color: #333; }
+  .title { font-weight: bold; font-size: 20px; flex: 1; }
+  .dates { margin-top: 6px; }
+  .notes { display: none; margin-top: 8px; padding-top: 8px; border-top: 1px solid rgba(255,255,255,0.5); }
   .card.open .notes { display: block; }
-  .arrow { background: none; border: none; font-size: 18px; }
-  input[type=checkbox] { width: 22px; height: 22px; }
+  .arrow { background: none; border: none; font-size: 18px; color: inherit; }
+  input[type=checkbox] { width: 24px; height: 24px; }
 </style>
 </head>
 <body>
 <h1>Voice Assignment Notes</h1>
-<button id="mic">🎤 Tap and speak</button>
+<div class="buttons">
+  <button class="main" id="startBtn">Start</button>
+  <button class="main" id="stopBtn">Stop</button>
+</div>
+<div id="status">Not listening</div>
 <div id="heard"></div>
 <div id="cards"></div>
 
 <script>
-// ---------- 1. The parse function ----------
-// Takes a sentence, returns a little package of data.
-// Later, you can replace the inside of this with an AI call.
+// ---------- 1. Parse: sentence in, data out ----------
+// Say: Maths assignment start 10 October end 15 October hard note chapters 2 and 3
 function parse(text) {
-  let t = text.toLowerCase();
+  let t = " " + text.toLowerCase() + " ";
 
-  // difficulty
+  // difficulty: the LAST of these words wins
   let difficulty = "moderate";
-  if (t.includes("hard")) difficulty = "hard";
-  else if (t.includes("easy")) difficulty = "easy";
-  else if (t.includes("moderate")) difficulty = "moderate";
+  let lastPos = -1;
+  ["easy", "moderate", "hard"].forEach(w => {
+    const p = t.lastIndexOf(" " + w + " ");
+    if (p > lastPos) { lastPos = p; difficulty = w; }
+  });
 
-  // notes: everything after the word "note"
+  // notes: everything after the word "note" or "notes" or "context"
   let notes = "";
-  let noteIndex = t.indexOf("note");
-  if (noteIndex !== -1) {
-    notes = text.slice(noteIndex + 4).trim();
-    t = t.slice(0, noteIndex);
+  const m = t.match(/ (notes|note|context) /);
+  if (m) {
+    notes = t.slice(m.index + m[0].length).trim();
+    t = t.slice(0, m.index) + " ";
   }
 
-  // start and end
-  let startIndex = t.indexOf("start");
-  let endIndex = t.indexOf("end");
+  // remove the difficulty word from what is left
+  t = t.replace(/ (easy|moderate|hard) /g, " ");
+
+  // start and end, matched as whole words only
+  const s = t.match(/ start /);
+  const e = t.match(/ end /);
   let subject = t, start = "", end = "";
 
-  if (startIndex !== -1 && endIndex !== -1) {
-    if (startIndex < endIndex) {
-      subject = t.slice(0, startIndex);
-      start = t.slice(startIndex + 5, endIndex);
-      end = t.slice(endIndex + 3);
+  if (s && e) {
+    if (s.index < e.index) {
+      subject = t.slice(0, s.index);
+      start = t.slice(s.index + 7, e.index);
+      end = t.slice(e.index + 5);
     } else {
-      subject = t.slice(0, endIndex);
-      end = t.slice(endIndex + 3, startIndex);
-      start = t.slice(startIndex + 5);
+      subject = t.slice(0, e.index);
+      end = t.slice(e.index + 5, s.index);
+      start = t.slice(s.index + 7);
     }
-  } else if (startIndex !== -1) {
-    subject = t.slice(0, startIndex);
-    start = t.slice(startIndex + 5);
-  } else if (endIndex !== -1) {
-    subject = t.slice(0, endIndex);
-    end = t.slice(endIndex + 3);
+  } else if (s) {
+    subject = t.slice(0, s.index);
+    start = t.slice(s.index + 7);
+  } else if (e) {
+    subject = t.slice(0, e.index);
+    end = t.slice(e.index + 5);
   }
 
-  // clean the pieces
-  const clean = s => s.replace(/\b(easy|moderate|hard)\b/g, "").trim();
+  const cap = x => x.trim().replace(/^./, c => c.toUpperCase());
   return {
-    subject: clean(subject) || "Assignment",
-    start: clean(start),
-    end: clean(end),
+    subject: cap(subject) || "Assignment",
+    start: start.trim(),
+    end: end.trim(),
     difficulty: difficulty,
-    notes: notes,
+    notes: cap(notes),
     done: false
   };
 }
 
-// ---------- 2. Saving (stays on your phone) ----------
+// ---------- 2. Saving (stays in this browser) ----------
 let items = JSON.parse(localStorage.getItem("assignments") || "[]");
 function save() { localStorage.setItem("assignments", JSON.stringify(items)); }
 
 // ---------- 3. Drawing the cards ----------
+function esc(s) {
+  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+}
 function render() {
   const box = document.getElementById("cards");
   box.innerHTML = "";
-  items.forEach((a, i) => {
+  items.forEach(a => {
     const card = document.createElement("div");
     card.className = "card " + a.difficulty + (a.done ? " done" : "");
-    card.innerHTML = `
-      <div class="top">
-        <input type="checkbox" ${a.done ? "checked" : ""}>
-        <div class="title">${a.subject}</div>
-        <button class="arrow">▼</button>
-      </div>
-      <div class="dates">Start: ${a.start || "-"} &nbsp; End: ${a.end || "-"}</div>
-      <div class="notes">${a.notes || "No notes"}</div>`;
+    card.innerHTML =
+      '<div class="top">' +
+        '<input type="checkbox" ' + (a.done ? "checked" : "") + '>' +
+        '<div class="title">' + esc(a.subject) + '</div>' +
+        '<button class="arrow">\u25BC</button>' +
+      '</div>' +
+      '<div class="dates">Start: ' + esc(a.start || "-") + ' &nbsp; End: ' + esc(a.end || "-") + '</div>' +
+      '<div class="notes">' + esc(a.notes || "No notes") + '</div>';
     card.querySelector("input").onchange = () => { a.done = !a.done; save(); render(); };
     card.querySelector(".arrow").onclick = () => card.classList.toggle("open");
     box.appendChild(card);
   });
 }
 
-// ---------- 4. Voice input ----------
+// ---------- 4. Voice input with Start, Stop and 4 second silence ----------
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+const status = document.getElementById("status");
 const heard = document.getElementById("heard");
+
 if (!SR) {
-  heard.textContent = "Speech recognition is not supported here. Use Chrome on Android.";
+  status.textContent = "Speech recognition is not supported here. Use Chrome.";
 } else {
   const rec = new SR();
   rec.lang = "en-IN";
+  rec.continuous = true;      // keep listening, do not stop at the first pause
+  rec.interimResults = true;  // show words while you speak
+
+  let listening = false;
+  let finalText = "";
+  let silenceTimer = null;
+
+  function resetSilenceTimer() {
+    clearTimeout(silenceTimer);
+    silenceTimer = setTimeout(stopListening, 4000);  // 4 seconds of silence
+  }
+
+  function startListening() {
+    if (listening) return;
+    finalText = "";
+    heard.textContent = "";
+    listening = true;
+    status.textContent = "Listening...";
+    rec.start();
+    resetSilenceTimer();
+  }
+
+  function stopListening() {
+    if (!listening) return;
+    listening = false;
+    clearTimeout(silenceTimer);
+    status.textContent = "Not listening";
+    rec.stop();
+  }
+
   rec.onresult = e => {
-    const text = e.results[0][0].transcript;
-    heard.textContent = "Heard: " + text;
-    items.push(parse(text));
-    save();
-    render();
-    if (navigator.vibrate) navigator.vibrate(200);
+    let interim = "";
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      const piece = e.results[i][0].transcript;
+      if (e.results[i].isFinal) finalText += piece + " ";
+      else interim += piece;
+    }
+    heard.textContent = "Heard: " + finalText + interim;
+    resetSilenceTimer();  // you are speaking, so restart the 4 second clock
   };
-  rec.onerror = e => { heard.textContent = "Error: " + e.error; };
-  document.getElementById("mic").onclick = () => rec.start();
+
+  rec.onend = () => {
+    // Chrome sometimes ends on its own. If we are still supposed to listen, restart.
+    if (listening) { try { rec.start(); } catch (err) {} return; }
+    const text = finalText.trim();
+    if (text) {
+      items.push(parse(text));
+      save();
+      render();
+      if (navigator.vibrate) navigator.vibrate(200);
+    }
+  };
+
+  rec.onerror = e => {
+    if (e.error === "no-speech") return;
+    status.textContent = "Error: " + e.error;
+    listening = false;
+    clearTimeout(silenceTimer);
+  };
+
+  document.getElementById("startBtn").onclick = startListening;
+  document.getElementById("stopBtn").onclick = stopListening;
 }
 
 render();
